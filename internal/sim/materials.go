@@ -1,9 +1,6 @@
 package sim
 
-import (
-	"image/color"
-	"math/rand"
-)
+import "image/color"
 
 type Material uint8
 
@@ -68,19 +65,19 @@ func ColorOf(m Material) color.RGBA {
 	return materials[m].color
 }
 
-func randIn(r [2]int) int {
-	return r[0] + rand.Intn(r[1]-r[0]+1)
+func (w *World) randIn(r [2]int) int {
+	return r[0] + w.rng.IntN(r[1]-r[0]+1)
 }
 
 // decay says what a material turns into when its life runs out.
-func decay(m Material) Material {
+func (w *World) decay(m Material) Material {
 	switch m {
 	case Fire:
-		if rand.Intn(3) == 0 {
+		if w.rng.IntN(3) == 0 {
 			return Smoke
 		}
 	case Steam:
-		if rand.Intn(5) < 2 {
+		if w.rng.IntN(5) < 2 {
 			return Water // condenses and rains back down
 		}
 	}

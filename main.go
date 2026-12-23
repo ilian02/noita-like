@@ -3,11 +3,11 @@ package main
 import (
 	"image/color"
 	"log"
-	"math/rand"
+	"math/rand/v2"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
+	"noita-like/internal/input"
 	"noita-like/internal/sim"
 	"noita-like/internal/view"
 )
@@ -25,53 +25,32 @@ const (
 // select them too.
 var brushes = []sim.Material{sim.Sand, sim.Stone, sim.Wood, sim.Fire, sim.Water}
 
-// Game wires input, simulation and rendering together for Ebitengine.
+// Game wires the layers together for Ebitengine: input devices produce a
+// frame, the controller turns it into actions, and the world applies them.
 type Game struct {
-	world    *sim.World
-	renderer *view.Renderer
-	palette  *view.Palette // palette.Selected indexes brushes
+	source     input.Source
+	controller *input.Controller
+	world      *sim.World
+	renderer   *view.Renderer
+	palette    *view.Palette
 }
 
 func (g *Game) Update() error {
-	for i := range brushes {
-		if inpututil.IsKeyJustPressed(ebiten.Key1 + ebiten.Key(i)) {
-			g.palette.Selected = i
-		}
-	}
-	if inpututil.IsKeyJustPressed(ebiten.KeySpace) {
-		g.world.Shake(shakeTicks)
-	}
-
-	mx, my := ebiten.CursorPosition()
-	if mx < panelW {
-		if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-			if i, ok := g.palette.Hit(mx, my); ok {
-				g.palette.Selected = i
-			}
-		}
-	} else {
-		wx := mx - panelW // screen to world coordinates
-		switch {
-		case ebiten.IsMouseButtonPressed(ebiten.MouseButtonLeft):
-			g.world.Paint(wx, my, brushSize, brushes[g.palette.Selected])
-		case ebiten.IsMouseButtonPressed(ebiten.MouseButtonRight):
-			g.world.Paint(wx, my, brushSize, sim.Empty)
-		}
-	}
-
+	g.world.Apply(g.controller.Update(g.source.Read())...)
 	g.world.Step()
 
 	g.renderer.OffsetX, g.renderer.OffsetY = panelW, 0
 	if g.world.Shaking() {
-		g.renderer.OffsetX += rand.Intn(5) - 2
-		g.renderer.OffsetY += rand.Intn(5) - 2
+		g.renderer.OffsetX += rand.IntN(5) - 2
+		g.renderer.OffsetY += rand.IntN(5) - 2
 	}
 	return nil
 }
 
 func (g *Game) Draw(screen *ebiten.Image) {
 	g.renderer.Draw(screen, g.world)
-	g.palette.Draw(screen) // after the world, so shaking can't cover the panel
+	// After the world, so shaking can't cover the panel.
+	g.palette.Draw(screen, g.controller.Selected)
 }
 
 func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {
@@ -87,10 +66,20 @@ func main() {
 	for i, m := range brushes {
 		colors[i] = sim.ColorOf(m)
 	}
+	palette := &view.Palette{Width: panelW, Swatch: 12, Gap: 6, Colors: colors}
+
 	g := &Game{
-		world:    sim.NewWorld(worldW, worldH),
+		source: input.Ebiten{},
+		controller: &input.Controller{
+			Brushes:    brushes,
+			Panel:      palette,
+			PanelW:     panelW,
+			BrushSize:  brushSize,
+			ShakeTicks: shakeTicks,
+		},
+		world:    sim.NewWorld(worldW, worldH, rand.Uint64()), // a different world every run
 		renderer: view.NewRenderer(),
-		palette:  &view.Palette{Width: panelW, Swatch: 12, Gap: 6, Colors: colors},
+		palette:  palette,
 	}
 	if err := ebiten.RunGame(g); err != nil {
 		log.Fatal(err)

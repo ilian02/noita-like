@@ -14,14 +14,13 @@ var (
 )
 
 // Palette is a vertical column of color swatches drawn in a side panel. It
-// knows nothing about what the swatches stand for; it only reports which one
-// was clicked.
+// knows nothing about what the swatches stand for and keeps no selection of
+// its own; it only draws them and reports which one is at a position.
 type Palette struct {
-	Width    int // panel width; swatches are centered in it
-	Swatch   int // swatch side length
-	Gap      int // space between swatches
-	Colors   []color.RGBA
-	Selected int
+	Width  int // panel width; swatches are centered in it
+	Swatch int // swatch side length
+	Gap    int // space between swatches
+	Colors []color.RGBA
 }
 
 func (p *Palette) swatchPos(i int) (x, y int) {
@@ -40,7 +39,7 @@ func (p *Palette) Hit(mx, my int) (int, bool) {
 }
 
 // Draw paints the panel background and swatches, outlining the selected one.
-func (p *Palette) Draw(screen *ebiten.Image) {
+func (p *Palette) Draw(screen *ebiten.Image, selected int) {
 	h := screen.Bounds().Dy()
 	vector.FillRect(screen, 0, 0, float32(p.Width), float32(h), panelColor, false)
 	for i, c := range p.Colors {
@@ -48,7 +47,7 @@ func (p *Palette) Draw(screen *ebiten.Image) {
 		fx, fy, s := float32(x), float32(y), float32(p.Swatch)
 		vector.FillRect(screen, fx, fy, s, s, c, false)
 		outline := outlineColor
-		if i == p.Selected {
+		if i == selected {
 			outline = selectedColor
 		}
 		// The stroke is centered on the path, so a path half a pixel outside

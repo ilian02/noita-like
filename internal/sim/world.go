@@ -4,7 +4,7 @@ package sim
 
 import (
 	"image/color"
-	"math/rand"
+	"math/rand/v2"
 )
 
 const (
@@ -37,10 +37,14 @@ type World struct {
 	done       []bool    // cell already updated this tick
 	shakeTicks int
 	tick       int
+	rng        *rand.Rand // all of the world's randomness comes from here
 }
 
-func NewWorld(w, h int) *World {
+// NewWorld makes an empty w by h world. All its randomness comes from seed:
+// two worlds with the same seed, given the same actions, evolve identically.
+func NewWorld(w, h int, seed uint64) *World {
 	return &World{
+		rng:   rand.New(rand.NewPCG(seed, 0)),
 		w:     w,
 		h:     h,
 		cells: make([]Material, w*h),
@@ -66,7 +70,7 @@ func (w *World) set(x, y int, m Material) {
 	w.vel[i] = 0
 	w.life[i] = 0
 	if l := materials[m].life; l[1] > 0 {
-		w.life[i] = int32(randIn(l))
+		w.life[i] = int32(w.randIn(l))
 	}
 	w.done[i] = true
 }
@@ -74,41 +78,11 @@ func (w *World) set(x, y int, m Material) {
 // ignite sets the wood at (x, y) on fire.
 func (w *World) ignite(x, y int) {
 	w.set(x, y, Fire)
-	w.life[y*w.w+x] = int32(randIn(burnLife))
+	w.life[y*w.w+x] = int32(w.randIn(burnLife))
 }
 
-// Paint fills a square brush centered on (cx, cy). Scattering materials are
-// sprinkled so they pour naturally; others are painted as a solid block.
-// Fire only lights empty cells and wood, so it can't erase other materials.
-func (w *World) Paint(cx, cy, radius int, m Material) {
-	for y := cy - radius; y <= cy+radius; y++ {
-		for x := cx - radius; x <= cx+radius; x++ {
-			if !w.inBounds(x, y) {
-				continue
-			}
-			if materials[m].scatter && rand.Intn(3) != 0 {
-				continue
-			}
-			if m == Fire {
-				switch w.get(x, y) {
-				case Wood:
-					w.ignite(x, y)
-				case Empty:
-					w.set(x, y, Fire)
-				}
-				continue
-			}
-			w.set(x, y, m)
-		}
-	}
-}
-
-// Shake agitates the world for the given number of ticks, letting heavier
-// powders sink through lighter ones.
-func (w *World) Shake(ticks int) {
-	w.shakeTicks = max(w.shakeTicks, ticks)
-}
-
+// Shaking reports whether the world is being shaken. It's read-only: to
+// shake the world, apply a Shake action.
 func (w *World) Shaking() bool { return w.shakeTicks > 0 }
 
 // rockDir is the direction the world is currently rocking while shaking.
@@ -171,7 +145,7 @@ func (w *World) age(x, y int) bool {
 	if w.life[i] > 0 {
 		return false
 	}
-	w.set(x, y, decay(w.cells[i]))
+	w.set(x, y, w.decay(w.cells[i]))
 	return true
 }
 
@@ -184,14 +158,14 @@ func (w *World) fall(x, y int) (resting bool) {
 	// Random rounding: a grain at speed 1.3 moves 1 cell 70% of the time and
 	// 2 cells 30% of the time. This breaks up falling shapes so they don't
 	// move as rigid blocks.
-	steps := int(v + rand.Float32())
+	steps := int(v + w.rng.Float32())
 	if steps == 0 && !w.canEnter(x, y, x, y+1) {
 		v = 0 // resting on something: don't build up speed
 		resting = true
 	}
 
 	for s := range steps {
-		dir := randDir()
+		dir := w.randDir()
 		moved := false
 		for _, dx := range [...]int{0, dir, -dir} {
 			if !w.canEnter(x, y, x+dx, y+1) {
@@ -232,7 +206,7 @@ func (w *World) flow(x, y int) {
 	if !w.fall(x, y) {
 		return
 	}
-	dir := randDir()
+	dir := w.randDir()
 	for _, d := range [...]int{dir, -dir} {
 		if w.spread(x, y, d) {
 			return
@@ -263,7 +237,7 @@ func (w *World) spread(x, y, d int) bool {
 // whether the cell moved.
 func (w *World) slosh(x, y int) bool {
 	dir := w.rockDir()
-	if rand.Float32() < splashChance {
+	if w.rng.Float32() < splashChance {
 		for _, dx := range [...]int{dir, 0} {
 			if !w.isEmpty(x+dx, y-1) {
 				continue
@@ -280,21 +254,21 @@ func (w *World) slosh(x, y int) bool {
 			return true
 		}
 	}
-	return rand.Float32() < surgeChance && w.spread(x, y, dir)
+	return w.rng.Float32() < surgeChance && w.spread(x, y, dir)
 }
 
 // rise moves a gas up one cell, mostly straight but sometimes drifting, and
 // spreads it sideways when there's a ceiling. Gas bubbles up through liquids.
 func (w *World) rise(x, y int) {
-	if w.Shaking() && rand.Float32() < tossChance {
-		d := neighbors[rand.Intn(len(neighbors))]
+	if w.Shaking() && w.rng.Float32() < tossChance {
+		d := neighbors[w.rng.IntN(len(neighbors))]
 		if w.isEmpty(x+d[0], y+d[1]) {
 			w.swap(x, y, x+d[0], y+d[1])
 			return
 		}
 	}
-	dir := randDir()
-	if rand.Intn(gasDrift) != 0 {
+	dir := w.randDir()
+	if w.rng.IntN(gasDrift) != 0 {
 		for _, dx := range [...]int{0, dir, -dir} {
 			if w.isEmpty(x+dx, y-1) || w.isLiquid(x+dx, y-1) {
 				w.swap(x, y, x+dx, y-1)
@@ -317,7 +291,7 @@ func (w *World) burn(x, y int) {
 		}
 		switch w.get(nx, ny) {
 		case Wood:
-			if rand.Float32() < igniteChance {
+			if w.rng.Float32() < igniteChance {
 				w.ignite(nx, ny)
 			}
 		case Water:
@@ -326,7 +300,7 @@ func (w *World) burn(x, y int) {
 			return
 		}
 	}
-	if rand.Float32() < smokeChance && w.isEmpty(x, y-1) {
+	if w.rng.Float32() < smokeChance && w.isEmpty(x, y-1) {
 		w.set(x, y-1, Smoke)
 	}
 }
@@ -374,8 +348,8 @@ func (w *World) isLiquid(x, y int) bool {
 	return w.inBounds(x, y) && materials[w.get(x, y)].kind == liquid
 }
 
-func randDir() int {
-	if rand.Intn(2) == 0 {
+func (w *World) randDir() int {
+	if w.rng.IntN(2) == 0 {
 		return -1
 	}
 	return 1
