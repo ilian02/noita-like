@@ -9,14 +9,26 @@ go run .
 go test ./...
 ```
 
-**Controls:** left mouse paints, right mouse erases, `1` picks sand, `2` picks stone, `Space` shakes the world (heavier stone sinks below sand).
+**Controls:** left mouse paints, right mouse erases, `Space` shakes the world: stone sinks below sand, water sloshes and splashes, and gases get tossed around.
+Pick a material by clicking its swatch in the left panel, or with keys `1` sand, `2` stone, `3` wood, `4` fire, `5` water.
+
+**Materials:**
+
+| Material | Behavior |
+| --- | --- |
+| Sand, stone | Powders: fall and pile up; sink through water |
+| Wood | Static; catches fire from neighboring flames |
+| Fire | Burns in place, spreads to wood, puffs smoke, then dies out |
+| Water | Falls and levels out; fire turns it into steam |
+| Steam | Gas: rises, then condenses back into water (rain) or vanishes |
+| Smoke | Gas: rises and fades away |
 
 ## Layout
 
 ```
 main.go              input + game loop (wires sim and view together)
-internal/sim/        the simulation: cells, materials, gravity, shaking
-internal/view/       rendering: draws any Board to the screen
+internal/sim/        the simulation: materials, movement, reactions, shaking
+internal/view/       rendering: draws any Board to the screen, plus the swatch palette
 ```
 
 `sim` knows nothing about rendering or input; `view` only needs something that can report its size and a color per cell.
@@ -30,11 +42,12 @@ internal/view/       rendering: draws any Board to the screen
 - **Exported and unexported names.** Capitalized names (`Paint`, `At`) are public; lowercase names (`get`, `swap`) stay private to the package.
 - **Interfaces are implicit.** `World` satisfies the renderer's `Board` interface just by having the right methods, with no `implements` keyword.
 - **Implementing a library interface.** `Game` implements Ebitengine's `Update`, `Draw` and `Layout` methods to plug into its game loop.
+- **Small enums for behavior.** Each material has a `kind` (powder, liquid, gas, flame, static), and `World.update` switches on it, so a new material is mostly a new row in the `materials` table.
 - **Testing.** `world_test.go` uses the standard `testing` package. Run `go test ./...` and you don't need a test framework.
 
 ## Next steps to try
 
-- Add a new material such as water (spreads sideways) or wood (static and burnable).
+- Add a new material such as oil (floats on water, burns) or lava (sets wood alight, turns water to stone).
 - Write a test for it first in `world_test.go`.
 - Profile `Step()` with `go test -bench` once the world gets bigger.
 

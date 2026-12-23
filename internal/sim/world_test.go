@@ -60,3 +60,157 @@ func TestShakeSinksStoneBelowSand(t *testing.T) {
 		}
 	}
 }
+
+func count(w *World, m Material) int {
+	n := 0
+	for _, c := range w.cells {
+		if c == m {
+			n++
+		}
+	}
+	return n
+}
+
+func TestWaterSpreadsAcrossFloor(t *testing.T) {
+	const W, H = 30, 20
+	w := NewWorld(W, H)
+	for y := range 10 {
+		w.set(15, y, Water)
+	}
+	for range 300 {
+		w.Step()
+	}
+	if count(w, Water) != 10 {
+		t.Fatalf("water should be conserved, got %d cells", count(w, Water))
+	}
+	for x := range W {
+		for y := range H - 1 {
+			if w.get(x, y) == Water {
+				t.Fatalf("water should level out to one row, found some at (%d,%d)", x, y)
+			}
+		}
+	}
+}
+
+func TestSandSinksThroughWater(t *testing.T) {
+	w := NewWorld(5, 10)
+	for y := 5; y < 10; y++ {
+		for x := range 5 {
+			w.set(x, y, Water)
+		}
+	}
+	w.set(2, 0, Sand)
+	for range 200 {
+		w.Step()
+	}
+	for x := range 5 {
+		if w.get(x, 9) == Sand {
+			return
+		}
+	}
+	t.Fatal("sand should sink to the bottom of the water")
+}
+
+func TestFireBurnsWoodIntoSmoke(t *testing.T) {
+	const W, H = 20, 30
+	w := NewWorld(W, H)
+	for x := range W {
+		w.set(x, H-1, Wood)
+	}
+	w.ignite(10, H-1)
+
+	sawSmoke := false
+	for range 3000 {
+		w.Step()
+		sawSmoke = sawSmoke || count(w, Smoke) > 0
+	}
+	if count(w, Wood) != 0 {
+		t.Fatalf("fire should spread along the plank, %d wood left", count(w, Wood))
+	}
+	if !sawSmoke {
+		t.Fatal("burning wood should give off smoke")
+	}
+}
+
+func TestFireBoilsWaterIntoRisingSteam(t *testing.T) {
+	const W, H = 10, 40
+	w := NewWorld(W, H)
+	for x := range W {
+		w.set(x, H-1, Water) // a full row, so it can't flow away
+	}
+	w.set(5, H-2, Fire)
+	w.Step()
+	if w.get(5, H-1) != Steam {
+		t.Fatal("fire should turn touching water into steam")
+	}
+	if count(w, Steam) != 1 {
+		t.Fatalf("expected one steam cell, got %d", count(w, Steam))
+	}
+	for range 20 {
+		w.Step()
+	}
+	for y := H - 10; y < H; y++ {
+		for x := range W {
+			if w.get(x, y) == Steam {
+				t.Fatalf("steam should float up, still at (%d,%d)", x, y)
+			}
+		}
+	}
+}
+
+func TestSmokeRisesAndFades(t *testing.T) {
+	w := NewWorld(10, 30)
+	w.set(5, 29, Smoke)
+	for range 10 {
+		w.Step()
+	}
+	if w.get(5, 29) == Smoke {
+		t.Fatal("smoke should rise")
+	}
+	for range 300 {
+		w.Step()
+	}
+	if count(w, Smoke) != 0 {
+		t.Fatal("smoke should fade away")
+	}
+}
+
+func TestShakeSloshesWaterThenItSettles(t *testing.T) {
+	const W, H = 40, 30
+	w := NewWorld(W, H)
+	for y := H - 3; y < H; y++ {
+		for x := range W {
+			w.set(x, y, Water)
+		}
+	}
+	surface := func() int { // highest row holding water
+		for y := range H {
+			for x := range W {
+				if w.get(x, y) == Water {
+					return y
+				}
+			}
+		}
+		return H
+	}
+
+	w.Shake(120)
+	highest := H
+	for w.Shaking() {
+		w.Step()
+		highest = min(highest, surface())
+	}
+	if highest >= H-3 {
+		t.Fatal("shaking should splash water above its resting level")
+	}
+
+	for range 600 {
+		w.Step()
+	}
+	if count(w, Water) != 3*W {
+		t.Fatalf("water should be conserved, got %d of %d", count(w, Water), 3*W)
+	}
+	if surface() != H-3 {
+		t.Fatalf("water should settle back to a flat surface, top at y=%d", surface())
+	}
+}
